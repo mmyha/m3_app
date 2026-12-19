@@ -1,0 +1,90 @@
+name: Codegen
+
+# Renovate の PR で生成コードを作り直し、差分があればコミットする
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - pubspec.yaml
+      - pubspec.lock
+      - .fvmrc
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  # 更新されたパッケージのコードを実行するため、書き込み権限は渡さない
+  generate:
+    if: >-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+
+      - name: Generate code
+        run: dart run build_runner build
+
+      - name: Create patch
+        id: diff
+        run: |
+          git add -A -- '*.g.dart' '*.freezed.dart' '*.mocks.dart'
+          git diff --cached --binary > "$RUNNER_TEMP/codegen.patch"
+          if [ -s "$RUNNER_TEMP/codegen.patch" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: steps.diff.outputs.changed == 'true'
+        with:
+          name: codegen-patch
+          path: ${{ runner.temp }}/codegen.patch
+          retention-days: 1
+
+  commit:
+    needs: generate
+    if: needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      BRANCH: ${{ github.head_ref }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: codegen-patch
+          path: ${{ runner.temp }}
+
+      # 生成中に Renovate がブランチを更新していたら push は失敗する (新しい実行に任せる)
+      - name: Commit and push
+        run: |
+          git apply --index \
+            --include='*.g.dart' --include='*.freezed.dart' --include='*.mocks.dart' \
+            "$RUNNER_TEMP/codegen.patch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: 生成コードを更新'
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+      # GITHUB_TOKEN での push では CI が起動しないため、明示的に起動する
+      - name: Run checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

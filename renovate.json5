@@ -1,0 +1,50 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:recommended', ':semanticCommitTypeAll(chore)'],
+  timezone: 'Asia/Tokyo',
+  schedule: ['* 0-8 * * 6'], // 土曜の朝 9 時まで
+  minimumReleaseAge: '3 days', // 公開から 3 日経ったバージョンだけ PR にする
+  semanticCommitScope: null, // コミット規約に合わせて「chore: 」にする
+
+  // codegen.yml のコミットがあっても Renovate がブランチを更新できるようにする
+  gitIgnoredAuthors: ['41898282+github-actions[bot]@users.noreply.github.com'],
+
+  // pub / Android / iOS / .fvmrc だけを対象にする
+  enabledManagers: ['pub', 'gradle', 'gradle-wrapper', 'cocoapods', 'fvm'],
+
+  packageRules: [
+    {
+      // 生成コードの更新が必要になるため、アノテーションとジェネレーターをまとめる
+      // 生成コードは .github/workflows/codegen.yml が PR にコミットする
+      groupName: 'codegen',
+      matchManagers: ['pub'],
+      matchPackageNames: [
+        'build_runner',
+        'drift',
+        'drift_dev',
+        'freezed',
+        'freezed_annotation',
+        'hooks_riverpod',
+        'json_annotation',
+        'json_serializable',
+        'mockito',
+        'retrofit',
+        'retrofit_generator',
+        'riverpod_annotation',
+        'riverpod_generator',
+      ],
+    },
+    {
+      // pdfrx のメジャーと pdfrx_engine のマイナーが同時に上がるため、PR を分けない
+      groupName: 'pdfrx',
+      separateMajorMinor: false,
+      matchManagers: ['pub'],
+      matchPackageNames: ['pdfrx', 'pdfrx_engine'],
+    },
+    {
+      // AGP / Kotlin / Gradle は互換性の組み合わせがあるためまとめる
+      groupName: 'android build tools',
+      matchManagers: ['gradle', 'gradle-wrapper'],
+    },
+  ],
+}
