@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # codegen.yml が生成コードの push 後に起動する
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
