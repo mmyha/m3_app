@@ -60,9 +60,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      actions: write
     env:
       BRANCH: ${{ github.head_ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -72,7 +72,9 @@ jobs:
           name: codegen-patch
           path: ${{ runner.temp }}
 
-      # 生成中に Renovate がブランチを更新していたら push は失敗する (新しい実行に任せる)
+      # ブランチが生成元のコミットのままのときだけ書き込む
+      # - 生成中に Renovate がブランチを更新していたら失敗する (新しい実行に任せる)
+      # - PR を閉じてブランチを削除していたら失敗する (ブランチを作り直さない)
       - name: Commit and push
         run: |
           git apply --index \
@@ -81,9 +83,20 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'chore: 生成コードを更新'
-          git push origin "HEAD:refs/heads/$BRANCH"
+          git push --force-with-lease="refs/heads/$BRANCH:$HEAD_SHA" \
+            origin "HEAD:refs/heads/$BRANCH"
 
-      # GITHUB_TOKEN での push では CI が起動しないため、明示的に起動する
+  # GITHUB_TOKEN での push では CI が起動しないため、明示的に起動する
+  # push と分けておき、起動だけ失敗したときはこのジョブだけ再実行できるようにする
+  dispatch:
+    needs: commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      BRANCH: ${{ github.head_ref }}
+    steps:
       - name: Run checks
         env:
           GH_TOKEN: ${{ github.token }}
